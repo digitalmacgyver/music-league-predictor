@@ -26,7 +26,7 @@ Scout is an intelligent, end-to-end recommendation system that automatically dis
 ## Core Features
 
 ### 🔍 **Automatic Song Discovery**
-Scout discovers candidates using 6 intelligent strategies:
+Scout discovers candidates using 9+ intelligent strategies:
 
 1. **Historical Analysis**: Finds songs that succeeded in similar past themes
 2. **Keyword Matching**: Searches for songs with theme-relevant titles
@@ -34,11 +34,18 @@ Scout discovers candidates using 6 intelligent strategies:
 4. **Era Focusing**: Draws from decade-specific artist catalogs
 5. **Spotify Search**: Leverages Spotify's catalog for theme searches
 6. **Pattern Recognition**: Uses common theme patterns (colors, emotions, etc.)
+7. **LLM Knowledge**: Uses Claude to suggest thematically relevant songs with group taste context
+8. **Lyrics Discovery**: Finds songs through lyrical content analysis
+9. **Playlist Discovery**: Sources candidates from Spotify playlists
 
 ### 🎯 **Smart Scoring System**
 - **LLM Theme Analysis**: Uses Claude to understand abstract themes
 - **Audio Feature Matching**: Matches songs to theme characteristics
 - **Historical Performance**: Weights based on past Music League success
+- **Group Taste Intelligence**: Adjusts scores based on genre performance and artist novelty
+- **Discovery Bonus**: Rewards novel artists never submitted before (+0.06 boost)
+- **Genre Performance Weighting**: Favors genres the group historically scores higher
+- **Theme Compliance Verification**: For structural themes, validates candidates actually comply
 - **Duplicate Filtering**: Automatically excludes previously submitted songs
 
 ### 📊 **Multiple Output Formats**
@@ -62,6 +69,8 @@ Scout discovers candidates using 6 intelligent strategies:
 - `--exclude-mainstream` - Exclude extremely popular songs (1B+ streams, radio classics)
 - `--verbose/-v` - Show detailed discovery process
 - `--output/-o` - Output format (text, json, csv)
+- `--taste-profile` - Display group taste profile (genre rankings, discovery stats) and exit
+- `--no-taste-profile` - Disable taste-based scoring adjustments (for comparison)
 
 ## Example Workflows
 
@@ -193,6 +202,19 @@ Scout discovers candidates using 6 intelligent strategies:
 - Searches Spotify catalog for theme-related songs
 - Provides access to broader song universe
 - Handles search term variations automatically
+
+### Group Taste Intelligence
+- Analyzes all 30 leagues of voting history to build a group preference profile
+- Identifies top-performing genres (e.g., folk/country avg 10.0 vs rock/metal 8.9)
+- Tracks artist familiarity: 1300+ distinct artists submitted across all leagues
+- Computes discovery bonus from vote comments praising novelty
+- Injects group context into LLM prompts for smarter suggestions
+- Use `--taste-profile` to view the computed profile
+
+### Theme Compliance Verification
+- Detects structural themes (e.g., "songs with a person's name in the title")
+- Batched LLM verification ensures candidates actually comply with structural rules
+- Non-structural/abstract themes skip this step automatically
 
 ## Tips for Best Results
 

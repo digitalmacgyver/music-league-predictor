@@ -4,14 +4,14 @@
 This project creates an intelligent music selection system for competitive Music Leagues, where participants submit songs matching themes and vote on each other's submissions (0-5 points per song, 10 total votes per person). The system will learn from historical data to predict which songs will score highly based on voter preferences and comments.
 
 ### Key Objectives
-1. **Data Collection**: Scrape and archive 27 prior "Bard's Tale" Music Leagues from musicleague.com
-2. **Preference Analysis**: Use NLP on comments and voting patterns to understand individual voter preferences
-3. **Song Selection**: Build a predictive model to select optimal Spotify songs for future themes
+1. **Data Collection**: Scrape and archive all 30 "Bard's Tale" Music Leagues from musicleague.com (complete)
+2. **Preference Analysis**: Use NLP on comments and voting patterns to understand individual voter preferences (complete)
+3. **Song Selection**: Build a predictive model to select optimal Spotify songs for future themes (active)
 
-## Current Milestone: Data Collection
-This directory holds a set of utility scripts in Python which combine
-to gather data from the Music League website and store them in a
-SQLite Database.
+## Current Status
+- **Data Collection**: Complete — 30 leagues, 1951 songs, 18528 votes scraped and stored in SQLite
+- **Preference Analysis**: NLP pipeline implemented for comment analysis, voter similarity, and preference clustering
+- **Song Recommendation**: Scout engine (`bin/scout.py`) provides automated theme-based song discovery with ensemble scoring, group taste intelligence, and Spotify integration
 
 ## Architecture Decisions
 
@@ -36,8 +36,9 @@ SQLite Database.
 
 ### 2. League Scraper
 - Starts at https://app.musicleague.com/completed/
-- Identifies all "Bard's Tale" leagues (27 total)
+- Identifies all "Bard's Tale" leagues (30 total, BT1-BT30)
 - Extracts league metadata and URLs
+- Skips already-scraped leagues for incremental updates
 
 ### 3. Data Extraction Pipeline
 For each league:
@@ -97,19 +98,23 @@ users (
 - Bottom performing songs
 - User preference profiles
 
-## Future Milestones
+## Implemented Features
 
-### Milestone 2: Preference Analysis
-- NLP processing of vote comments
-- User preference clustering
-- Theme-based performance patterns
-- Temporal preference evolution
+### Preference Analysis (Milestone 2)
+- NLP processing of vote comments via `nlp_text_processor.py`
+- Voter preference profiling via `voter_preferences.py`
+- Theme-based performance patterns via `historical_patterns.py`
+- Group taste intelligence via `group_taste_profile.py`
 
-### Milestone 3: Predictive Model
-- Feature engineering from historical data
-- ML model for song score prediction
-- Integration with Spotify API for candidate songs
-- Recommendation engine with explanations
+### Predictive Model & Recommendation Engine (Milestone 3)
+- Ensemble forecasting with multiple scoring models (`ensemble_forecasting.py`)
+- LLM-based theme analysis using Claude API (`cached_llm_client.py`)
+- Integration with Spotify API for candidate song discovery
+- Scout recommendation engine (`bin/scout.py`) with 9+ discovery strategies
+- Group taste profiling: genre performance, discovery bonus, artist familiarity
+- Theme compliance verification for structural themes
+- Mainstream detection and filtering (`dynamic_mainstream_detector.py`)
+- Lyrics-based discovery and analysis (`lyrics_analysis.py`, `lyrics_discovery.py`)
 
 ## Implementation Notes
 
@@ -135,11 +140,11 @@ users (
 
 ### Project Structure
 - **bin/**: Main executable scripts (scout.py, scraper.py, reports.py, setup tools)
-- **lib/**: Core library modules and components (forecasting, NLP, database utilities)
+- **src/music_league/**: Core library modules (PEP 517 src layout, installed via `pip install -e .`)
 - **debug/**: Troubleshooting, testing, and ad-hoc analysis scripts
 - **reports/**: Generated reports and analytical outputs
-- **data/**: Raw data files, database files, and scraped content
-- **venv/**: Python virtual environment (configured with PYTHONPATH for lib/)
+- **data/**: Raw data files, database files, genre cache, and scraped content
+- **venv/**: Python virtual environment
 
 ### Database Locations
 All databases are stored in the `data/` directory:
@@ -147,7 +152,7 @@ All databases are stored in the `data/` directory:
 - **audio_features.db**: Spotify audio features database for song analysis
 - **session_state.json**: Authentication session state for the scraper
 
-Note: The `lib/config.py` file manages all database paths with `BASE_DIR` pointing to the project root.
+Note: The `src/music_league/config.py` file manages all database paths with `BASE_DIR` pointing to the project root.
 
 ### Code Organization Rules
 
@@ -157,12 +162,14 @@ Place scripts that users run directly:
 - Setup and authentication tools (setup_*.py, login.py, validate_*.py)
 - Utility scripts supporting main workflows
 
-#### lib/ Directory - Library Modules  
-Place reusable code modules:
+#### src/music_league/ Directory - Library Modules
+Place reusable code modules (PEP 517 src layout):
 - Core algorithms and data processing (forecasting.py, nlp_text_processor.py)
 - Database and configuration utilities (setup_db.py, config.py)
-- Integration libraries (spotify_playlist_creator.py)
+- Integration libraries (spotify_playlist_creator.py, spotify_utils.py)
 - Analysis engines (lyrics_analysis.py, ensemble_forecasting.py)
+- Group intelligence (group_taste_profile.py, voter_preferences.py)
+- LLM integration (cached_llm_client.py, llm_cache.py)
 
 #### debug/ Directory Usage
 When creating scripts for:
@@ -187,7 +194,12 @@ When generating reports and analyses:
 **IMPORTANT**: Whenever CLAUDE.md is modified, the assistant must immediately re-read the entire file to incorporate any new instructions or guidelines. This ensures all subsequent actions follow the latest project guidelines.
 
 ## Success Metrics
-- Complete data capture from all 27 Bard's Tale leagues
-- Zero data loss or corruption
-- Ability to generate all specified reports
-- Foundation ready for ML pipeline
+- Complete data capture from all 30 Bard's Tale leagues (achieved)
+- Zero data loss or corruption (achieved)
+- Ability to generate all specified reports (achieved)
+- Automated song recommendation engine with group taste intelligence (achieved)
+
+## API Dependencies
+- **Anthropic API**: LLM-based theme analysis and song discovery (model: `claude-sonnet-4-5-20250929`)
+- **Spotify API**: Song search, audio features, playlist creation
+- **Genius API**: Lyrics fetching for lyrical analysis (optional)

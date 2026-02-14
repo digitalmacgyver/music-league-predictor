@@ -205,7 +205,7 @@ class MusicForecaster:
         try:
             response_text = self.cached_client.create_message_simple(
                 prompt=prompt,
-                model="claude-3-5-sonnet-latest",  # Using latest Sonnet for sophisticated theme analysis
+                model="claude-sonnet-4-5-20250929",  # Using latest Sonnet for sophisticated theme analysis
                 max_tokens=1000,
                 temperature=0.7
             )
@@ -336,7 +336,7 @@ Respond with just the score (0.0-1.0) followed by a concise explanation of your 
 
             response_text = self.cached_client.create_message_simple(
                 prompt=prompt,
-                model="claude-3-5-sonnet-latest",  # Using latest Sonnet for critical analysis
+                model="claude-sonnet-4-5-20250929",  # Using latest Sonnet for critical analysis
                 max_tokens=200,
                 temperature=0.3  # Lower temperature for scoring consistency
             ).strip()

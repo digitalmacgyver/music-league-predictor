@@ -31,6 +31,7 @@ from music_league.cached_llm_client import CachedAnthropicClient
 from music_league.genre_mapper import GenreMapper
 from music_league.mainstream_detector import MainstreamDetector
 from music_league.dynamic_mainstream_detector import DynamicMainstreamDetector
+from music_league.group_taste_profile import GroupTasteProfile
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +64,16 @@ class SongScout:
                 print(f"⚠️  Genre mapper initialization failed: {e}")
             self.genre_mapper = None
         
+        # Initialize group taste profile for scoring adjustments and LLM context
+        self.taste_profile = None
+        try:
+            self.taste_profile = GroupTasteProfile(verbose=verbose)
+            if self.verbose:
+                print(f"📊 Group taste profile loaded: {self.taste_profile.stats_summary()}")
+        except Exception as e:
+            if self.verbose:
+                print(f"⚠️  Group taste profile initialization failed: {e}")
+
         # Initialize dynamic mainstream detector (will be set up after playlist discovery)
         self.mainstream_detector = None
         self.dynamic_detector = None
@@ -391,6 +402,9 @@ class SongScout:
                         genre_str = ', '.join(artist_genres[:3]) if artist_genres else 'unknown'
                         print(f"        ❌ {artist} ({genre_str})")
         
+        # Verify theme compliance for structural themes (e.g., "name in title")
+        candidates = self._verify_theme_compliance(candidates, theme, description)
+
         # Apply candidate verification for quality control
         if self.candidate_verifier:
             pre_verification_count = len(candidates)
@@ -410,9 +424,22 @@ class SongScout:
                 removed_count = pre_verification_count - len(candidates)
                 print(f"   🔍 Verification removed {removed_count} invalid/duplicate candidates")
         
+        # Annotate candidates with artist familiarity data
+        if self.taste_profile:
+            novel_count = 0
+            for candidate in candidates:
+                familiarity = self.taste_profile.get_artist_familiarity(candidate.get('artist', ''))
+                candidate['is_novel_artist'] = familiarity['is_novel']
+                candidate['artist_submission_count'] = familiarity['submission_count']
+                candidate['artist_risk_level'] = familiarity['risk_level']
+                if familiarity['is_novel']:
+                    novel_count += 1
+            if self.verbose:
+                print(f"   🆕 {novel_count}/{len(candidates)} candidates are by novel (never-submitted) artists")
+
         if self.verbose:
             print(f"   Found {len(candidates)} verified candidates from all strategies")
-            
+
             # Debug: Check for problematic artist names in candidates
             problematic_count = 0
             for candidate in candidates:
@@ -421,10 +448,10 @@ class SongScout:
                     problematic_count += 1
                     if problematic_count <= 3:  # Only show first 3 to avoid spam
                         print(f"   🚨 DEBUG CANDIDATE: '{candidate.get('title', '')}' by '{artist}' (len: {len(artist)}) from {candidate.get('source', 'unknown')}")
-            
+
             if problematic_count > 3:
                 print(f"   🚨 DEBUG: Found {problematic_count} total candidates with short/empty artist names")
-        
+
         return candidates[:target_count]  # Limit to prevent overwhelming the scoring system
 
     def _filter_mainstream_songs(self, candidates: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -556,29 +583,39 @@ class SongScout:
             print(f"   🧠 Using LLM musical knowledge for thematic discovery...")
         
         try:
-            # Build comprehensive discovery prompt
+            # Build taste-aware discovery prompt
+            taste_context = ""
+            if self.taste_profile:
+                taste_context = f"""
+
+IMPORTANT -- GROUP TASTE INTELLIGENCE:
+{self.taste_profile.generate_llm_context()}
+
+Use the above group data to inform your suggestions. The group values musical discovery above all else.
+"""
+
             prompt = f"""As a music expert with deep knowledge of songs across genres and eras, suggest songs that would fit this Music League theme:
 
 Theme: "{theme}"
 Description: "{description}"
-
+{taste_context}
 I need songs that fit the ESSENCE and FEELING of this theme, not just literal keyword matches. Consider:
 
 1. **Sonic Characteristics**: What musical elements (rhythm, harmony, instrumentation, production) would match this theme?
 2. **Lyrical Themes**: What subject matter, emotions, or narratives align with this theme?
-3. **Atmospheric Qualities**: What mood, energy, or feeling should these songs evoke?
-4. **Genre Considerations**: What styles or subgenres would be most appropriate?
+3. **Discovery Value**: Would this be a fresh, surprising pick for a music-savvy group?
+4. **Genre Fit**: Based on group preferences above, which genres will resonate?
 
 Please suggest 25-30 diverse songs that genuinely capture the spirit of this theme. Include:
-- Mix of well-known and deeper cuts (avoid the most obvious mega-hits)
-- Songs from different eras and subgenres within the theme
-- Both lyrically and musically appropriate choices
+- STRONGLY prefer artists NOT in the group's submission history
+- Deeper cuts and thoughtful selections (avoid obvious mega-hits)
+- Songs from genres that score well with this group
 - Songs that demonstrate sophisticated understanding of the theme
 
 Format your response as a JSON array where each song is an object with:
 - "title": song title
-- "artist": artist name  
-- "reasoning": brief explanation of why it fits the theme
+- "artist": artist name
+- "reasoning": brief explanation of why it fits the theme AND why this group would appreciate it
 - "confidence": score from 0.1 to 1.0 for how well it fits
 
 Example format:
@@ -593,7 +630,7 @@ Example format:
             try:
                 response_text = self.cached_client.create_message_simple(
                     prompt=prompt,
-                    model="claude-3-5-sonnet-latest",  # Use latest Sonnet for sophisticated musical knowledge
+                    model="claude-sonnet-4-5-20250929",  # Use latest Sonnet for sophisticated musical knowledge
                     max_tokens=2000,
                     temperature=0.7
                 )
@@ -850,7 +887,7 @@ JSON array of keywords:"""
 
             response_text = self.cached_client.create_message_simple(
                 prompt=prompt,
-                model="claude-3-5-sonnet-latest",
+                model="claude-sonnet-4-5-20250929",
                 max_tokens=500,
                 temperature=0.5
             ).strip()
@@ -1184,32 +1221,48 @@ JSON array of keywords:"""
             # Fallback to regular scoring
             return self.score_and_rank(theme, description, candidates, min_score, era)
         
-        # Convert to SongMatch format and filter by minimum score
+        # Convert to SongMatch format, apply taste adjustments, filter by minimum score
         predictions = []
         for i, pred in enumerate(ensemble_predictions):
-            if pred.ensemble_score >= min_score:
+            # Apply group taste profile adjustments
+            discovery_adj = 0.0
+            genre_adj = 0.0
+            if self.taste_profile:
+                discovery_adj = self.taste_profile.get_discovery_bonus(pred.artist)
+                genre_adj = self.taste_profile.get_genre_performance_weight(pred.artist)
+            taste_total = max(-0.15, min(0.15, discovery_adj + genre_adj))
+            adjusted_score = pred.ensemble_score + taste_total
+
+            if adjusted_score >= min_score:
                 # Generate comprehensive reasoning
                 reasoning = f"Ensemble: {pred.ensemble_method}, "
-                reasoning += f"Score: {pred.ensemble_score:.3f} (conf: {pred.ensemble_confidence:.2f}), "
+                reasoning += f"Base: {pred.ensemble_score:.3f} (conf: {pred.ensemble_confidence:.2f}), "
                 reasoning += f"Theme: {pred.theme_match_score:.2f}, Audio: {pred.audio_feature_score:.2f}"
-                
+
                 if pred.lyrical_score > 0:
                     reasoning += f", Lyrics: {pred.lyrical_score:.2f}"
-                
-                
+
                 if abs(pred.historical_adjustment - 1.0) > 0.05:
                     reasoning += f", Historical: {pred.historical_adjustment:.2f}"
-                
+
+                if abs(taste_total) > 0.001:
+                    parts = []
+                    if abs(discovery_adj) > 0.001:
+                        parts.append(f"discovery {discovery_adj:+.3f}")
+                    if abs(genre_adj) > 0.001:
+                        parts.append(f"genre {genre_adj:+.3f}")
+                    reasoning += f", Taste: {taste_total:+.3f} ({', '.join(parts)})"
+
                 predictions.append(SongMatch(
                     song_id=i,
                     title=pred.title,
                     artist=pred.artist,
                     theme_match_score=pred.theme_match_score,
                     audio_feature_score=pred.audio_feature_score,
-                    combined_score=pred.ensemble_score,
+                    combined_score=adjusted_score,
                     reasoning=reasoning,
                     lyrical_score=pred.lyrical_score,
-                    lyrical_analysis=None  # Could add this if needed
+                    lyrical_analysis=None
                 ))
         
         if self.verbose:
@@ -1306,11 +1359,20 @@ JSON array of keywords:"""
                 adjustment_strength = confidence * 0.3  # Max 30% adjustment
                 historical_adjustment = 1.0 + (historical_adjustment - 1.0) * adjustment_strength
             
-            # Combined score with historical patterns  
+            # Combined score with historical patterns
             # Weight: theme (50%) + audio (35%) + historical (15%)
             base_score = theme_score * 0.5 + audio_score * 0.35
             combined_score = base_score * historical_adjustment
-            
+
+            # Apply group taste profile adjustments
+            discovery_adj = 0.0
+            genre_adj = 0.0
+            if self.taste_profile:
+                discovery_adj = self.taste_profile.get_discovery_bonus(song['artist'])
+                genre_adj = self.taste_profile.get_genre_performance_weight(song['artist'])
+            taste_total = max(-0.15, min(0.15, discovery_adj + genre_adj))
+            combined_score += taste_total
+
             # Apply minimum score filter
             if combined_score >= min_score:
                 # Generate reasoning
@@ -1319,6 +1381,13 @@ JSON array of keywords:"""
                 if self.group_forecast and abs(historical_adjustment - 1.0) > 0.05:
                     tendency = 'conservative' if self.group_forecast['predicted_generosity_shift'] < -0.1 else 'generous'
                     reasoning += f", Historical: {historical_adjustment:.2f} ({tendency} group)"
+                if abs(taste_total) > 0.001:
+                    parts = []
+                    if abs(discovery_adj) > 0.001:
+                        parts.append(f"discovery {discovery_adj:+.3f}")
+                    if abs(genre_adj) > 0.001:
+                        parts.append(f"genre {genre_adj:+.3f}")
+                    reasoning += f", Taste: {taste_total:+.3f} ({', '.join(parts)})"
                 if spotify_features:
                     reasoning += f" (Energy: {spotify_features.energy:.2f}, Valence: {spotify_features.valence:.2f})"
                 
@@ -1347,6 +1416,93 @@ JSON array of keywords:"""
         
         return predictions
 
+    def _verify_theme_compliance(self, candidates: List[Dict[str, Any]],
+                                  theme: str, description: str) -> List[Dict[str, Any]]:
+        """For structural themes, verify candidates actually comply with the requirement.
+
+        Structural themes have hard constraints like "song with a name in the title"
+        or "one word title". This uses a single batched LLM call to check compliance.
+        Non-structural themes skip this step entirely.
+        """
+        full_theme = f"{theme} {description}".lower()
+
+        # Detect structural requirements
+        structural_patterns = [
+            r"song.*with.*in.*title",
+            r"title.*contain",
+            r"title.*must.*have",
+            r"name.*in.*title",
+            r"one.word.title",
+            r"song.*start.*with",
+            r"title.*start",
+            r"title.*end",
+        ]
+
+        is_structural = any(re.search(p, full_theme) for p in structural_patterns)
+        if not is_structural:
+            return candidates
+
+        if not self.forecaster.anthropic_client:
+            if self.verbose:
+                print("   Theme compliance check skipped (no LLM available)")
+            return candidates
+
+        if self.verbose:
+            print(f"   🔍 Structural theme detected - verifying {len(candidates)} candidates comply...")
+
+        # Batch candidates into groups of 40 for LLM verification
+        batch_size = 40
+        compliant_candidates = []
+
+        for batch_start in range(0, len(candidates), batch_size):
+            batch = candidates[batch_start:batch_start + batch_size]
+
+            song_list = "\n".join(
+                f'{i+1}. "{c.get("title", "")}" by {c.get("artist", "")}'
+                for i, c in enumerate(batch)
+            )
+
+            prompt = f"""Theme requirement: "{theme}"
+{f'Description: "{description}"' if description else ''}
+
+For each song below, answer YES or NO: does the song title comply with the theme's structural requirement?
+Be strict -- the title must clearly and unambiguously meet the requirement.
+
+{song_list}
+
+Respond with ONLY a JSON array of booleans (true/false), one per song, in order. Example: [true, false, true]"""
+
+            try:
+                response_text = self.cached_client.create_message_simple(
+                    prompt=prompt,
+                    model="claude-3-5-haiku-latest",
+                    max_tokens=500,
+                    temperature=0.0
+                )
+
+                # Parse boolean array
+                json_match = re.search(r'\[[\s\S]*?\]', response_text)
+                if json_match:
+                    compliance = json.loads(json_match.group(0))
+                    for i, is_compliant in enumerate(compliance):
+                        if i < len(batch) and is_compliant:
+                            compliant_candidates.append(batch[i])
+                        elif i < len(batch) and self.verbose:
+                            print(f"      ❌ Non-compliant: \"{batch[i].get('title', '')}\" by {batch[i].get('artist', '')}")
+                else:
+                    # If parsing fails, keep all candidates from this batch
+                    compliant_candidates.extend(batch)
+            except Exception as e:
+                if self.verbose:
+                    print(f"   ⚠️  Theme compliance check failed: {e}, keeping all candidates")
+                compliant_candidates.extend(batch)
+
+        if self.verbose:
+            removed = len(candidates) - len(compliant_candidates)
+            print(f"   ✅ Theme compliance: {len(compliant_candidates)} passed, {removed} removed")
+
+        return compliant_candidates
+
     def close(self):
         """Clean up resources and show verification stats"""
         if self.candidate_verifier and self.verbose:
@@ -1369,6 +1525,8 @@ JSON array of keywords:"""
             self.ensemble_forecaster.close()
         if self.lyrics_discovery:
             self.lyrics_discovery.close()
+        if self.taste_profile:
+            self.taste_profile.close()
         if self.conn:
             self.conn.close()
 
@@ -1586,6 +1744,10 @@ Examples (NLP analysis, ensemble models and discovery enabled by default):
                        help='Comma-separated list of artists to exclude')
     parser.add_argument('--exclude-mainstream', action='store_true',
                        help='Exclude extremely popular songs (1B+ streams, radio classics, etc.)')
+    parser.add_argument('--taste-profile', action='store_true',
+                       help='Display the computed group taste profile and exit')
+    parser.add_argument('--no-taste-profile', action='store_true',
+                       help='Disable group taste profile scoring adjustments')
     parser.add_argument('--historical-patterns', action='store_true',
                        help='Enable historical pattern analysis to adapt recommendations to group evolution')
     parser.add_argument('--no-lyrics-discovery', action='store_true',
@@ -1619,11 +1781,25 @@ Examples (NLP analysis, ensemble models and discovery enabled by default):
         enable_historical = args.historical_patterns
         enable_lyrics = not args.no_lyrics_discovery
         enable_playlists = not args.no_playlist_discovery
-        scout = SongScout(verbose=args.verbose, 
+        scout = SongScout(verbose=args.verbose,
                          enable_historical_patterns=enable_historical,
                          enable_lyrics_discovery=enable_lyrics,
                          enable_playlist_discovery=enable_playlists)
-        
+
+        # Disable taste profile if requested
+        if args.no_taste_profile:
+            scout.taste_profile = None
+            if args.verbose:
+                print("   Group taste profile disabled by --no-taste-profile")
+
+        # Handle --taste-profile display mode
+        if args.taste_profile:
+            if scout.taste_profile:
+                scout.taste_profile.display_full_profile()
+            else:
+                print("Group taste profile not available.")
+            return 0
+
         if args.verbose:
             print(f"🚀 Music League Scout initialized")
             print(f"   Theme: '{args.theme}'")
@@ -1647,6 +1823,8 @@ Examples (NLP analysis, ensemble models and discovery enabled by default):
             else:
                 print(f"   Playlist discovery disabled")
             print(f"   Using NLP-powered analysis and ensemble models")
+            if scout.taste_profile:
+                print(f"   Group taste profile: {scout.taste_profile.stats_summary()}")
             if not args.allow_artist_duplicates:
                 max_per_artist = math.ceil(args.number / 10)
                 print(f"   Artist diversity: max {max_per_artist} songs per artist")

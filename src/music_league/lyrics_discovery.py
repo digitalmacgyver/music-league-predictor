@@ -228,7 +228,7 @@ class LyricsDiscoveryEngine:
             
             response_text = self.cached_client.create_message_simple(
                 prompt=prompt,
-                model="claude-3-5-sonnet-latest",
+                model="claude-sonnet-4-5-20250929",
                 max_tokens=1000,
                 temperature=0.7
             )

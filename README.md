@@ -1,17 +1,19 @@
-# Music League Web Scraper
+# Music League Song Recommendation System
 
-A comprehensive web scraper for Music League that handles Spotify SSO authentication and extracts historical league data into a SQLite database.
+A comprehensive Music League toolkit: web scraper, data analyzer, and intelligent song recommendation engine. Scrapes historical league data, analyzes group voting patterns, and recommends optimal songs for future themes using ensemble scoring and group taste intelligence.
 
 ## Features
 
 - **Spotify SSO Authentication**: Handles OAuth flow through Spotify login
 - **Session Persistence**: Saves authentication state to avoid repeated logins
 - **Dynamic Content Handling**: Scrolls pages to load all lazy-loaded content
-- **Comprehensive Data Extraction**: Captures leagues, rounds, songs, and individual votes
+- **Comprehensive Data Extraction**: Captures leagues, rounds, songs, and individual votes (30 leagues, 1951 songs, 18528 votes)
 - **Error Recovery**: Implements retry logic and graceful error handling
 - **Progress Tracking**: Saves scraping progress to resume from interruptions
-- **Flexible Filtering**: Can filter leagues by name or scrape all leagues
-- **Detailed Reports**: Generates various reports from collected data
+- **Incremental Updates**: Skips already-scraped leagues for efficiency
+- **Song Recommendation Engine**: Scout discovers and ranks songs using 9+ strategies
+- **Group Taste Intelligence**: Learns genre preferences, discovery bonuses, and artist familiarity from voting history
+- **Ensemble Scoring**: Combines LLM analysis, audio features, and historical performance
 
 ## Quick Start
 
@@ -41,7 +43,7 @@ The virtual environment automatically configures Python paths for the lib/ modul
 
 ## Configuration
 
-Edit `config.py` to customize:
+Edit `src/music_league/config.py` to customize:
 
 - `LEAGUE_FILTER`: Set to "Bard's Tale" to filter specific leagues (default)
 - `SCRAPE_ALL_LEAGUES`: Set to `True` to scrape all leagues regardless of filter
@@ -63,7 +65,14 @@ This creates `data/music_league.db` with all necessary tables and views.
 ### 2. Run the Scout (Song Recommendation Engine)
 
 ```bash
+# Basic recommendation
 ./bin/scout.py "Songs about Food" -n 20 --verbose
+
+# View group taste profile (genre preferences, discovery bonus stats)
+./bin/scout.py "any theme" --taste-profile
+
+# Disable taste-based scoring adjustments for comparison
+./bin/scout.py "Songs about Travel" --no-taste-profile
 ```
 
 ### 3. Run the Web Scraper
@@ -92,10 +101,10 @@ This creates `data/music_league.db` with all necessary tables and views.
 ### 6. Project Structure
 
 - **bin/**: Executable scripts (scout.py, scraper.py, reports.py, setup tools)
-- **lib/**: Core library modules (forecasting, NLP, database utilities)  
+- **src/music_league/**: Core library modules (forecasting, NLP, taste profiling, database utilities)
 - **debug/**: Debug and testing scripts
 - **reports/**: Generated reports and analytics
-- **data/**: Database files and scraped content
+- **data/**: Database files, genre cache, and scraped content
 
 ## Configuration
 

@@ -53,7 +53,7 @@ def normalize_league_name(name: str) -> str:
 class MusicLeagueScraper:
     """Main scraper class for Music League data extraction"""
     
-    def __init__(self, mode: str = "update", match_pattern: str = None, normalized_name: str = None):
+    def __init__(self, mode: str = "update", match_pattern: str = None, normalized_name: str = None, rescrape: bool = False):
         self.browser: Optional[Browser] = None
         self.context: Optional[BrowserContext] = None
         self.page: Optional[Page] = None
@@ -62,10 +62,14 @@ class MusicLeagueScraper:
         self.mode = mode
         self.match_pattern = match_pattern
         self.normalized_name = normalized_name
-        
-        # Load existing leagues for update mode
+        self.rescrape = rescrape
+
+        # Track scrape statistics
+        self.stats = {'leagues': 0, 'rounds': 0, 'songs': 0, 'votes': 0, 'errors': 0, 'skipped': 0}
+
+        # Load existing leagues for incremental modes
         self.existing_league_ids = set()
-        if mode == "update" and DATABASE_PATH.exists():
+        if mode in ("update", "match", "exact") and not rescrape and DATABASE_PATH.exists():
             self._load_existing_leagues()
     
     def _load_existing_leagues(self):
@@ -270,12 +274,22 @@ class MusicLeagueScraper:
                 should_include = False
                 
                 if self.mode == "match" and self.match_pattern:
-                    # Match mode: only include leagues containing the pattern
-                    should_include = self.match_pattern.lower() in title.lower()
+                    # Match mode: include leagues containing the pattern, skip existing unless --rescrape
+                    if self.match_pattern.lower() in title.lower():
+                        if league_id in self.existing_league_ids:
+                            self.stats['skipped'] += 1
+                            logger.info(f"Skipping existing league: {title}")
+                        else:
+                            should_include = True
                 elif self.mode == "exact" and self.normalized_name:
-                    # Exact mode: only include league with exact normalized name match
+                    # Exact mode: include league with exact normalized name match, skip existing unless --rescrape
                     normalized_title = normalize_league_name(title)
-                    should_include = normalized_title == self.normalized_name
+                    if normalized_title == self.normalized_name:
+                        if league_id in self.existing_league_ids:
+                            self.stats['skipped'] += 1
+                            logger.info(f"Skipping existing league: {title}")
+                        else:
+                            should_include = True
                 elif self.mode == "update":
                     # Update mode: only include leagues not in database
                     if league_id not in self.existing_league_ids:
@@ -353,13 +367,7 @@ class MusicLeagueScraper:
             return []
         
         rounds = []
-        
-        # Debug: save the content when we do get it
-        debug_file = f"data/debug_league_content_{league_id}.html"
-        with open(debug_file, 'w', encoding='utf-8') as f:
-            f.write(content)
-        logger.debug(f"Saved full page content to {debug_file}")
-        
+
         # Find all round cards based on the HTML structure
         # Round cards have class="card" and contain round information
         round_cards = soup.find_all('div', class_='card')
@@ -410,14 +418,11 @@ class MusicLeagueScraper:
                         # Remove "ROUND N" prefix from title
                         title = re.sub(r'^ROUND\s*\d+\s*', '', title_text, flags=re.IGNORECASE).strip()
                     else:
-                        # Look for patterns like "B26.1" or "1B1.1" at the beginning
-                        prefix_match = re.match(r'^[A-Z]*\d+\.\d+\s+(.+)', title_text)
+                        # Look for patterns like "B26.1", "B28.6:", "1B1.1" at the beginning
+                        prefix_match = re.match(r'^[A-Z]*\d+\.(\d+)[:\s]+(.+)', title_text)
                         if prefix_match:
-                            title = prefix_match.group(1).strip()
-                            # Extract numeric part for round number
-                            num_match = re.search(r'\.(\d+)', title_text)
-                            if num_match:
-                                round_number = int(num_match.group(1))
+                            round_number = int(prefix_match.group(1))
+                            title = prefix_match.group(2).strip()
                         else:
                             title = title_text
                 
@@ -464,6 +469,17 @@ class MusicLeagueScraper:
                 logger.warning(f"Error parsing round card: {e}")
                 continue
         
+        # Fix round numbering: rounds appear newest-first on the page.
+        # If no round had a parsed number (all used sequential default), reverse the numbering.
+        has_parsed_numbers = any(
+            r['round_number'] != i + 1 for i, r in enumerate(rounds)
+        )
+        if not has_parsed_numbers and len(rounds) > 1:
+            total = len(rounds)
+            for i, r in enumerate(rounds):
+                r['round_number'] = total - i
+            logger.info("Reversed round numbering (rounds appeared newest-first)")
+
         logger.info(f"Found {len(rounds)} rounds total")
         return rounds
     
@@ -835,7 +851,16 @@ class MusicLeagueScraper:
             
             conn.commit()
             logger.info(f"Saved {len(data)} {data_type} to database")
-            
+
+            # Track statistics
+            if data_type == 'leagues':
+                self.stats['leagues'] += len(data)
+            elif data_type == 'rounds':
+                self.stats['rounds'] += len(data)
+            elif data_type == 'songs':
+                self.stats['songs'] += len(data)
+                self.stats['votes'] += sum(len(s.get('votes', [])) for s in data)
+
         except Exception as e:
             logger.error(f"Database error: {e}")
             conn.rollback()
@@ -896,10 +921,12 @@ class MusicLeagueScraper:
                             await asyncio.sleep(random.uniform(REQUEST_DELAY_MIN, REQUEST_DELAY_MAX))
                             
                         except Exception as e:
+                            self.stats['errors'] += 1
                             logger.error(f"Error processing round {round_data['id']}: {e}")
                             continue
-                    
+
                 except Exception as e:
+                    self.stats['errors'] += 1
                     logger.error(f"Error processing league {league['id']}: {e}")
                     continue
             
@@ -964,12 +991,14 @@ Examples:
     clean_parser = subparsers.add_parser('clean', help='Full refresh with backup')
     
     # Match mode
-    match_parser = subparsers.add_parser('match', help='Process leagues matching pattern')
+    match_parser = subparsers.add_parser('match', help='Process new leagues matching pattern (skips existing)')
     match_parser.add_argument('pattern', help='Pattern to match in league names')
-    
+    match_parser.add_argument('--rescrape', action='store_true', help='Re-scrape even if league exists in database')
+
     # Exact mode for normalized matching
-    exact_parser = subparsers.add_parser('exact', help='Process league with exact normalized name match')
+    exact_parser = subparsers.add_parser('exact', help='Process league with exact normalized name match (skips existing)')
     exact_parser.add_argument('normalized_name', help='Normalized name to match (lowercase, letters only)')
+    exact_parser.add_argument('--rescrape', action='store_true', help='Re-scrape even if league exists in database')
     
     args = parser.parse_args()
     
@@ -978,6 +1007,7 @@ Examples:
         args.mode = 'update'
         args.pattern = None
         args.normalized_name = None
+        args.rescrape = False
     elif args.mode == 'match' and not hasattr(args, 'pattern'):
         parser.error("match mode requires a pattern argument")
     elif args.mode == 'exact' and not hasattr(args, 'normalized_name'):
@@ -985,6 +1015,7 @@ Examples:
     else:
         args.pattern = getattr(args, 'pattern', None)
         args.normalized_name = getattr(args, 'normalized_name', None)
+        args.rescrape = getattr(args, 'rescrape', False)
     
     return args
 
@@ -1029,13 +1060,22 @@ async def main():
             create_database()
     
     # Run scraper with specified mode
-    scraper = MusicLeagueScraper(mode=args.mode, match_pattern=args.pattern, normalized_name=args.normalized_name)
+    scraper = MusicLeagueScraper(mode=args.mode, match_pattern=args.pattern, normalized_name=args.normalized_name, rescrape=args.rescrape)
     await scraper.scrape_all()
     
     print("\n" + "="*60)
     print("SCRAPING COMPLETE")
     print("="*60)
     print(f"Mode: {args.mode.upper()}")
+    stats = scraper.stats
+    print(f"  Leagues scraped: {stats['leagues']}")
+    if stats['skipped']:
+        print(f"  Leagues skipped (already in DB): {stats['skipped']}")
+    print(f"  Rounds scraped:  {stats['rounds']}")
+    print(f"  Songs captured:  {stats['songs']}")
+    print(f"  Votes captured:  {stats['votes']}")
+    if stats['errors']:
+        print(f"  Errors:          {stats['errors']}")
     print(f"Data saved to: {DATABASE_PATH}")
     print("Run 'python reports.py' to generate reports")
     print("="*60 + "\n")
