@@ -1,172 +1,269 @@
 # Music League Song Recommendation System
 
-A comprehensive Music League toolkit: web scraper, data analyzer, and intelligent song recommendation engine. Scrapes historical league data, analyzes group voting patterns, and recommends optimal songs for future themes using ensemble scoring and group taste intelligence.
-
-## Features
-
-- **Spotify SSO Authentication**: Handles OAuth flow through Spotify login
-- **Session Persistence**: Saves authentication state to avoid repeated logins
-- **Dynamic Content Handling**: Scrolls pages to load all lazy-loaded content
-- **Comprehensive Data Extraction**: Captures leagues, rounds, songs, and individual votes (30 leagues, 1951 songs, 18528 votes)
-- **Error Recovery**: Implements retry logic and graceful error handling
-- **Progress Tracking**: Saves scraping progress to resume from interruptions
-- **Incremental Updates**: Skips already-scraped leagues for efficiency
-- **Song Recommendation Engine**: Scout discovers and ranks songs using 9+ strategies
-- **Group Taste Intelligence**: Learns genre preferences, discovery bonuses, and artist familiarity from voting history
-- **Ensemble Scoring**: Combines LLM analysis, audio features, and historical performance
-
-## Quick Start
-
-1. Clone this repository
-2. Create and activate a virtual environment:
-```bash
-python3 -m venv venv
-source venv/bin/activate
-```
-
-3. Install the package in editable mode (this sets up all dependencies and paths):
-```bash
-pip install -e .
-```
-
-4. Install Playwright browsers:
-```bash
-playwright install chromium
-```
-
-**Important**: Always activate the virtual environment before running any scripts:
-```bash
-source venv/bin/activate
-```
-
-The virtual environment automatically configures Python paths for the lib/ modules.
-
-## Configuration
-
-Edit `src/music_league/config.py` to customize:
-
-- `LEAGUE_FILTER`: Set to "Bard's Tale" to filter specific leagues (default)
-- `SCRAPE_ALL_LEAGUES`: Set to `True` to scrape all leagues regardless of filter
-- `HEADLESS_MODE`: Set to `True` to run browser in background (default: `False` for authentication)
-- `REQUEST_DELAY_MIN/MAX`: Adjust rate limiting between requests
+A toolkit for scraping Music League data, analyzing group voting patterns, and recommending songs for future themes using ensemble scoring and group taste intelligence.
 
 ## Usage
 
-### 1. Setup Database
+### 1. Set Up Credentials
 
-First time only - create the database schema:
+Three services need credentials: **Music League** (browser session), **Spotify API**, and **Anthropic API**.
 
-```bash
-./bin/setup_db.py
-```
+#### Spotify API
 
-This creates `data/music_league.db` with all necessary tables and views.
+Register an app at the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard):
 
-### 2. Run the Scout (Song Recommendation Engine)
-
-```bash
-# Basic recommendation
-./bin/scout.py "Songs about Food" -n 20 --verbose
-
-# View group taste profile (genre preferences, discovery bonus stats)
-./bin/scout.py "any theme" --taste-profile
-
-# Disable taste-based scoring adjustments for comparison
-./bin/scout.py "Songs about Travel" --no-taste-profile
-```
-
-### 3. Run the Web Scraper
+1. Create an app (Redirect URI: `http://localhost:8080/callback`)
+2. Copy your Client ID and Client Secret
+3. Run the interactive setup:
 
 ```bash
-./bin/scraper.py
+./bin/setup_spotify.py
 ```
 
-### 4. Generate Reports
+Or set environment variables directly in `.env`:
+
+```
+SPOTIFY_CLIENT_ID=your_client_id
+SPOTIFY_CLIENT_SECRET=your_client_secret
+```
+
+Verify with `./bin/validate_spotify.py`.
+
+#### Anthropic API
+
+Get an API key from [console.anthropic.com](https://console.anthropic.com/):
+
+```bash
+./bin/setup_anthropic.py
+```
+
+Or add to `.env`:
+
+```
+ANTHROPIC_API_KEY=sk-ant-...
+```
+
+Verify with `./bin/validate_anthropic.py`.
+
+#### Music League Authentication
+
+Authenticate via Spotify SSO to scrape league data:
+
+```bash
+./bin/login.py
+```
+
+A browser window opens. Complete the Spotify login, navigate to your completed leagues page, then press Enter. The session is saved to `data/session_state.json` for reuse.
+
+### 2. Scrape League Data
+
+Populate the database with historical league data:
+
+```bash
+./bin/scraper.py                       # Incremental update (default)
+./bin/scraper.py clean                 # Full refresh with backup
+./bin/scraper.py match "bard"          # Only leagues containing "bard"
+./bin/scraper.py match "Tale 25"       # Only leagues containing "Tale 25"
+./bin/scraper.py exact "bardstale"     # Exact normalized name match
+./bin/scraper.py match "bard" --rescrape  # Re-scrape even if already in DB
+```
+
+Monitor progress in a second terminal:
+
+```bash
+./bin/monitor.py
+```
+
+### 3. View Stats and Reports
+
+Run the interactive report tool:
 
 ```bash
 ./bin/reports.py
 ```
 
-### 5. Authentication & Scraping
+Available reports:
+- **All Songs** — every submission across all leagues
+- **Distinct Songs** — unique songs ranked by submission count
+- **Best Songs** — highest vote totals
+- **Worst Songs** — lowest vote totals
+- **Database Statistics** — league/round/song/vote counts
+- **Advanced Analytics** — most active participants, genre diversity, voting patterns, league trends
+- **Export** — CSV, JSON, or HTML exports to the `reports/` directory
 
-**Authenticate (first time or when session expires):**
+### 4. Get Song Recommendations
+
+The scout engine discovers and scores candidate songs for any theme:
+
 ```bash
-./bin/login.py
+# Basic recommendation
+./bin/scout.py "Songs about travel"
+
+# More candidates, filtered by era
+./bin/scout.py "Summer songs" -n 15 --era 80s
+
+# Genre filtering with distance control
+./bin/scout.py "Sad songs" --genre rock --genre-distance 0.2 --min-score 0.5
+
+# Verbose output shows the full discovery and scoring pipeline
+./bin/scout.py "British Invasion" --genre rock -v
+
+# Add theme description for better analysis
+./bin/scout.py "Songs with colors" -d "Songs that mention colors in the title or lyrics"
+
+# Exclude overplayed songs
+./bin/scout.py "Love songs" --exclude-mainstream -n 10
+
+# Allow multiple songs per artist
+./bin/scout.py "Beatles songs" --allow-artist-duplicates
+
+# Create a Spotify playlist from recommendations
+./bin/scout.py "Chill vibes" --create-playlist
+./bin/scout.py "Summer hits" --create-playlist --playlist-public --playlist-description "Perfect summer vibes"
+
+# Output as JSON or CSV
+./bin/scout.py "Road trip songs" -o json
+./bin/scout.py "Nostalgia" -o csv
 ```
-- Browser window opens to Music League login
-- Complete Spotify SSO authentication manually
-- Press Enter when on completed leagues page
-- Session saved for future use
 
-### 6. Project Structure
+#### Scout Options
 
-- **bin/**: Executable scripts (scout.py, scraper.py, reports.py, setup tools)
-- **src/music_league/**: Core library modules (forecasting, NLP, taste profiling, database utilities)
-- **debug/**: Debug and testing scripts
-- **reports/**: Generated reports and analytics
-- **data/**: Database files, genre cache, and scraped content
+| Flag | Description |
+|---|---|
+| `-n`, `--number` | Number of recommendations (default: 10) |
+| `-d`, `--description` | Additional theme description |
+| `--min-score` | Minimum score threshold (0.0-1.0) |
+| `--era` | Decade filter: 60s, 70s, 80s, 90s, 00s, 10s, 20s |
+| `--genre` | Genre filter (rock, pop, folk, jazz, etc.) |
+| `--genre-distance` | Genre match strictness: 0.0=exact, 0.15=subgenres, 0.3=related (default), 0.5=loose |
+| `--exclude-artists` | Comma-separated artists to skip |
+| `--exclude-mainstream` | Skip songs with 1B+ streams, radio classics |
+| `--taste-profile` | Display group taste profile and exit |
+| `--no-taste-profile` | Disable group taste scoring adjustments |
+| `--historical-patterns` | Enable historical pattern analysis |
+| `--no-lyrics-discovery` | Disable lyrics-based discovery |
+| `--no-playlist-discovery` | Disable Spotify playlist discovery |
+| `--allow-artist-duplicates` | Allow multiple songs per artist |
+| `--create-playlist` | Create a Spotify playlist from results |
+| `--playlist-public` | Make playlist public (default: private) |
+| `--playlist-description` | Custom playlist description |
+| `-v`, `--verbose` | Show detailed discovery and scoring |
+| `-o`, `--output` | Output format: text, json, csv |
+
+#### Group Taste Profile
+
+View what genres and artists perform well with your group:
+
+```bash
+./bin/scout.py "any theme" --taste-profile
+```
+
+This shows genre performance scores, beloved/disliked artists, and discovery bonus stats derived from all historical voting data.
+
+### 5. Manage LLM Cache
+
+The scout caches LLM responses to save API costs:
+
+```bash
+./bin/llm_cache_manager.py
+```
+
+### 6. Validate Full System
+
+Check that all components are configured and working:
+
+```bash
+./bin/validate_full_system.py
+```
+
+## Installation
+
+```bash
+python3 -m venv venv
+source venv/bin/activate
+pip install -e .
+playwright install chromium
+```
+
+Always activate the virtual environment before running scripts:
+
+```bash
+source venv/bin/activate
+```
+
+## Project Structure
+
+```
+bin/              Main executable scripts
+  scout.py          Song recommendation engine
+  scraper.py        Web scraper with Spotify SSO
+  reports.py        Interactive reporting tool
+  login.py          Music League authentication
+  monitor.py        Live scraping progress monitor
+  setup_spotify.py  Spotify credential setup
+  setup_anthropic.py Anthropic credential setup
+  validate_*.py     Credential validation scripts
+  llm_cache_manager.py  LLM cache management
+
+src/music_league/  Core library (PEP 517 src layout)
+  config.py           Paths and configuration
+  ensemble_forecasting.py  Multi-model scoring
+  cached_llm_client.py     Claude API with caching
+  group_taste_profile.py   Genre/artist preference analysis
+  voter_preferences.py     Individual voter profiling
+  historical_patterns.py   Theme performance patterns
+  forecasting.py           Core prediction engine
+  lyrics_analysis.py       Lyrics-based analysis
+  lyrics_discovery.py      Lyrics-based song discovery
+  playlist_discovery.py    Spotify playlist mining
+  dynamic_mainstream_detector.py  Popularity filtering
+  genre_mapper.py          Genre similarity mapping
+  spotify_utils.py         Spotify API helpers
+  spotify_playlist_creator.py  Playlist generation
+  nlp_text_processor.py    Comment NLP processing
+  setup_db.py              Database schema management
+
+data/              Database and cached data
+  music_league.db    Main SQLite database
+  audio_features.db  Spotify audio features
+  session_state.json Authentication session
+  genre_cache/       Cached artist genre data
+
+debug/             Troubleshooting and ad-hoc scripts
+reports/           Generated report outputs
+```
 
 ## Configuration
 
-Set up your API credentials in `.env` file:
-```bash
-SPOTIFY_CLIENT_ID=your_spotify_client_id
-SPOTIFY_CLIENT_SECRET=your_spotify_client_secret
-ANTHROPIC_API_KEY=your_anthropic_api_key
-```
+Edit `src/music_league/config.py` to customize:
+
+- `LEAGUE_FILTER` — filter string for league names (default: "Bard's Tale")
+- `SCRAPE_ALL_LEAGUES` — set `True` to scrape all leagues
+- `HEADLESS_MODE` — run browser headless (default: `False` for auth)
+- `REQUEST_DELAY_MIN/MAX` — rate limiting between requests
 
 ## Database Schema
 
-The system uses these main tables:
-- **leagues**: League information (id, title, url)
-- **rounds**: Round details (id, league_id, number, title, description)  
-- **songs**: Song submissions (id, round_id, title, artist, album, submitter, votes)
-- **votes**: Individual votes (song_id, voter, points, comment)
+| Table | Contents |
+|---|---|
+| `leagues` | League id, title, timestamps |
+| `rounds` | Round id, league reference, number, title, description |
+| `songs` | Song id, round reference, title, artist, album, spotify_id, submitter, votes |
+| `votes` | Song reference, voter, points (0-5), comment |
+| `users` | Username, display name |
 
-## Error Handling
+## API Dependencies
 
-The scraper includes comprehensive error handling:
-
-- **Authentication failures**: Prompts for manual re-authentication
-- **Network errors**: Automatic retries with exponential backoff
-- **Missing elements**: Logs warnings and continues with next item
-- **Database errors**: Rolls back transactions and logs errors
-- **Interruptions**: Progress tracking allows resuming from last successful point
-
-## Performance Considerations
-
-- **Rate Limiting**: Configurable delays between requests (1-3 seconds default)
-- **Scroll Detection**: Automatically detects when all content is loaded
-- **Batch Processing**: Saves data in batches to minimize database writes
-- **Memory Management**: Processes one league/round at a time
+- **Anthropic API** — LLM theme analysis and song discovery (model: `claude-sonnet-4-5-20250929`)
+- **Spotify API** — Song search, audio features, playlist creation
+- **Genius API** — Lyrics fetching (optional)
 
 ## Troubleshooting
 
-**Authentication Issues:**
-- Ensure you're using correct Spotify credentials
-- Check if your account has access to Music League
-- Try deleting `data/session_state.json` to force re-authentication
+**Session expired:** Delete `data/session_state.json` and re-run `./bin/login.py`.
 
-**Missing Data:**
-- The scraper uses flexible selectors that may need adjustment if the site structure changes
-- Check `data/scraper.log` for warnings about missing elements
-- Selectors can be updated in `config.py`
+**Missing data:** Check `data/scraper.log` for warnings. Re-scrape specific leagues with `./bin/scraper.py match "league name" --rescrape`.
 
-**Database Errors:**
-- Run `python setup_db.py` to recreate the database schema
-- Check file permissions on the `data/` directory
+**Browser issues:** Reinstall with `playwright install chromium`.
 
-**Browser Issues:**
-- Ensure Playwright browsers are installed: `playwright install chromium`
-- Try running with `HEADLESS_MODE = False` to see what's happening
-
-## Legal and Ethical Considerations
-
-- This scraper respects rate limits to avoid overloading the server
-- Only scrapes data you have access to as an authenticated user
-- Stores data locally for personal use
-- Always comply with Music League's Terms of Service
-
-## License
-
-This project is for educational purposes. Please respect Music League's terms of service and use responsibly.
+**Database issues:** Re-initialize with `python -c "from music_league.setup_db import *; create_tables()"`.
