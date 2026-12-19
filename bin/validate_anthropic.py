@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """
 Quick Anthropic API key validator
+
+AUTH STATUS (2026-12-18): the Anthropic API key was deleted after it leaked in the
+public git history. This validator WILL FAIL until the project moves to
+`ant auth login` (pending; see the warning at the top of README.md).
 """
 
 import os

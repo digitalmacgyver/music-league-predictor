@@ -85,6 +85,11 @@ class MusicForecaster:
         # Initialize APIs with caching - only use cached client
         self.anthropic_client = None  # Deprecated - keep None to force cached_client usage
         self.cached_client = None
+        # AUTH STATUS (2026-12-18): The Anthropic API key was deleted after it leaked in the
+        # public git history, so no ANTHROPIC_API_KEY is set and the LLM features are
+        # NONFUNCTIONAL. The plan is to move to `ant auth login`, but that hasn't happened yet:
+        # see the warning at the top of README.md (including why we're wary of `ant` sign-in).
+        # TODO(ant-auth): replace this env-var check once ant sign-in is adopted.
         if os.getenv('ANTHROPIC_API_KEY'):
             # Only use cached client (handles retries and 529 errors properly)
             self.cached_client = CachedAnthropicClient(verbose=verbose)

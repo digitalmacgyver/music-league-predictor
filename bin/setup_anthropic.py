@@ -2,6 +2,10 @@
 """
 Anthropic API Key Setup Guide and Tester
 For Claude Max subscribers to get API access
+
+AUTH STATUS (2026-12-18): DO NOT USE for now. The old API key was deleted after it
+leaked in the public git history, and the project plans to move to `ant auth login`
+instead of a stored key (pending; see the warning at the top of README.md).
 """
 
 import os

@@ -2,6 +2,15 @@
 
 A toolkit for scraping Music League data, analyzing group voting patterns, and recommending songs for future themes using ensemble scoring and group taste intelligence.
 
+> [!WARNING]
+> **Currently nonfunctional: no Anthropic credentials (as of 2026-12-18).**
+>
+> The Anthropic API key this project used was exposed in the public git history and has been **deleted** from the Anthropic Console. No replacement has been set up, so every feature that calls Claude (scout's LLM theme analysis and song discovery, LLM-assisted forecasting and lyrics analysis, `bin/validate_anthropic.py`) will fail or silently turn off. Nothing should be considered working until the steps below are done. The project venv also currently lacks the `anthropic` package and will need it reinstalled.
+>
+> **Plan:** move to Anthropic's `ant auth login` (Console sign-in) instead of a stored API key. That needs code changes, because `src/music_league/cached_llm_client.py`, `forecasting.py`, `lyrics_analysis.py` and `bin/validate_anthropic.py` all require `ANTHROPIC_API_KEY` to be set. Do **not** create a new API key and put it back in `.env` as a stopgap.
+>
+> **Why we haven't switched to `ant` yet:** we're holding off until we've researched it further. From Anthropic's docs, an `ant auth login` sign-in on this machine looks like a trapdoor into billed Claude Code usage. If Claude Code's own `/login` (covered by our subscription) expires or ends, Claude Code can switch to the `ant` Console sign-in **without asking**. The conversation would then go to the Console organization and be billed at API rates, beyond what our subscription covers. We don't want that, so we won't sign in with `ant` until we understand how to rule it out. At minimum that means always running `/login` in Claude Code as soon as it warns that its login is expiring.
+
 ## Usage
 
 ### 1. Set Up Credentials
@@ -30,6 +39,8 @@ SPOTIFY_CLIENT_SECRET=your_client_secret
 Verify with `./bin/validate_spotify.py`.
 
 #### Anthropic API
+
+> **Not currently set up:** the old API key was deleted and the project is waiting to move to `ant auth login`. See the warning at the top of this README. The key-based steps below are kept for reference only. Don't use them to create a new key.
 
 Get an API key from [console.anthropic.com](https://console.anthropic.com/):
 
@@ -254,7 +265,7 @@ Edit `src/music_league/config.py` to customize:
 
 ## API Dependencies
 
-- **Anthropic API** — LLM theme analysis and song discovery (model: `claude-sonnet-4-5-20250929`)
+- **Anthropic API** — LLM theme analysis and song discovery (model: `claude-sonnet-4-5-20250929`) — **currently without credentials; see the warning at the top**
 - **Spotify API** — Song search, audio features, playlist creation
 - **Genius API** — Lyrics fetching (optional)
 

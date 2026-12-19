@@ -34,6 +34,12 @@ class CachedAnthropicClient:
             api_key: Anthropic API key (uses env var if not provided)
             verbose: Enable verbose cache logging
         """
+        # AUTH STATUS (2026-12-18): The Anthropic API key was deleted after it leaked in the
+        # public git history, so no ANTHROPIC_API_KEY is set and the LLM features are
+        # NONFUNCTIONAL. The plan is to move to `ant auth login`, but that hasn't happened yet:
+        # see the warning at the top of README.md (including why we're wary of `ant` sign-in).
+        # TODO(ant-auth): ant sign-in sets no ANTHROPIC_API_KEY, so this gate leaves
+        # self.client as None. Build Anthropic() unconditionally once we switch.
         self.api_key = api_key or os.getenv('ANTHROPIC_API_KEY')
         # Disable Anthropic's built-in retries - we'll handle them ourselves
         self.client = Anthropic(
