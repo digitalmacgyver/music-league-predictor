@@ -45,3 +45,6 @@ reports/*.html
 
 # Data directory
 data/
+
+# Spotify OAuth token cache (spotipy)
+.cache
